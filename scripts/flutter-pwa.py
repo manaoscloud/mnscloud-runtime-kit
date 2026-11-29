@@ -55,7 +55,10 @@ LOADER_CALL = '_flutter.loader.load('
 DISPLAY_MODES = {'standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'}
 REQUIRED_FIELDS = ('name', 'short_name', 'id', 'start_url', 'scope', 'theme_color',
                    'background_color')
-RELATIVE_FIELDS = ('id', 'start_url', 'scope')
+RELATIVE_FIELDS = ('start_url', 'scope')
+# A relative id resolves against the origin, not the manifest folder: with "id": "." every client
+# on one host gets the same identity and the browser treats them as one installed app.
+APP_ID = re.compile(r'^/mnscloud-[a-z0-9][a-z0-9-]*$')
 
 
 def log(message):
@@ -188,12 +191,18 @@ def read_manifest(build, errors):
         return None
 
 
-def check_manifest_fields(manifest, errors):
+def check_manifest_fields(manifest, errors, app=None):
     errors.extend(f'{MANIFEST_FILE}: missing {field}' for field in REQUIRED_FIELDS
                   if not manifest.get(field))
     errors.extend(f'{MANIFEST_FILE}: {field} must be relative (".") to work under any base path'
                   for field in RELATIVE_FIELDS
                   if str(manifest.get(field, '')).startswith(('/', 'http:', 'https:')))
+    app_id = manifest.get('id')
+    expected = f'/mnscloud-{app}' if app else None
+    if app_id and (not APP_ID.match(str(app_id)) or (expected and app_id != expected)):
+        errors.append(f'{MANIFEST_FILE}: id must be a fixed path unique per client: '
+                      f'"{expected or "/mnscloud-<app>"}" (a relative id resolves against the '
+                      'origin and makes every client of the host the same installed app)')
     if manifest.get('display') not in DISPLAY_MODES:
         errors.append(f'{MANIFEST_FILE}: display must be standalone, fullscreen, minimal-ui or '
                       'window-controls-overlay')
@@ -272,7 +281,7 @@ def validate(args):
     errors = []
     manifest = read_manifest(build, errors)
     if manifest is not None:
-        check_manifest_fields(manifest, errors)
+        check_manifest_fields(manifest, errors, args.app)
         check_manifest_icons(build, manifest, errors)
     check_index(build, args.base_href, errors)
     check_worker(build, errors)
@@ -296,6 +305,7 @@ def main(argv):
     val = sub.add_parser('validate')
     val.add_argument('--build-dir', default='build/web')
     val.add_argument('--base-href', default='/')
+    val.add_argument('--app', help='client name of generate; the manifest id must be /mnscloud-<app>')
     args = parser.parse_args(argv)
     return generate(args) if args.command == 'generate' else validate(args)
 

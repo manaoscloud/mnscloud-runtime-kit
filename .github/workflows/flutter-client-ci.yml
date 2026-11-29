@@ -108,7 +108,7 @@ jobs:
           app="${APP#mnscloud-}"
           # shellcheck disable=SC2086 # EXTRA is a list of flags
           python3 .mnscloud-runtime-kit/scripts/flutter-pwa.py generate --build-dir build/web --app "$app" $EXTRA
-          python3 .mnscloud-runtime-kit/scripts/flutter-pwa.py validate --build-dir build/web --base-href /
+          python3 .mnscloud-runtime-kit/scripts/flutter-pwa.py validate --build-dir build/web --base-href / --app "$app"
       - name: Repository web check
         if: ${{ inputs.web_check != '' }}
         run: ${{ inputs.web_check }}
