@@ -55,7 +55,10 @@ LOADER_CALL = '_flutter.loader.load('
 DISPLAY_MODES = {'standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'}
 REQUIRED_FIELDS = ('name', 'short_name', 'id', 'start_url', 'scope', 'theme_color',
                    'background_color')
-RELATIVE_FIELDS = ('id', 'start_url', 'scope')
+RELATIVE_FIELDS = ('start_url', 'scope')
+# A relative id resolves against the origin, not the manifest folder: with "id": "." every client
+# on one host gets the same identity and the browser treats them as one installed app.
+APP_ID = re.compile(r'^/mnscloud-[a-z0-9][a-z0-9-]*$')
 
 
 def log(message):
@@ -194,6 +197,11 @@ def check_manifest_fields(manifest, errors):
     errors.extend(f'{MANIFEST_FILE}: {field} must be relative (".") to work under any base path'
                   for field in RELATIVE_FIELDS
                   if str(manifest.get(field, '')).startswith(('/', 'http:', 'https:')))
+    app_id = manifest.get('id')
+    if app_id and not APP_ID.match(str(app_id)):
+        errors.append(f'{MANIFEST_FILE}: id must be a fixed path unique per client, such as '
+                      '"/mnscloud-<app>" (a relative id resolves against the origin and makes '
+                      'every client of the host the same app)')
     if manifest.get('display') not in DISPLAY_MODES:
         errors.append(f'{MANIFEST_FILE}: display must be standalone, fullscreen, minimal-ui or '
                       'window-controls-overlay')

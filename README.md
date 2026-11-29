@@ -309,7 +309,9 @@ InfraGIS Mobile and new ones). The workspace contract that tells when to use eac
     focuses the open app or opens the target. iOS/iPadOS deliver Web Push only to the app
     installed on the home screen (16.4+).
 
-  `validate` checks the manifest (relative `id`/`scope`/`start_url`, display, 192/512 and maskable
+  `validate` checks the manifest (relative `scope`/`start_url`; an `id` of the form
+  `/mnscloud-<app>`, unique per client, because a relative `id` resolves against the origin and
+  would make every client of one host the same installed app; display, 192/512 and maskable
   icons), `index.html` (base href, manifest link, viewport, theme-color), the worker and the local
   CanvasKit. The web build stays portable: `mnscloud-webapps` rewrites only `<base href>`, and the
   worker scope follows it.

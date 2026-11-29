@@ -18,7 +18,7 @@ BOOTSTRAP = (
     '_flutter.loader.load({\n  serviceWorkerSettings: {\n'
     '    serviceWorkerVersion: "1" /* Flutter\'s service worker is deprecated. */\n  }\n});\n')
 MANIFEST = {
-    'name': 'Demo App', 'short_name': 'Demo', 'id': '.', 'start_url': '.', 'scope': '.',
+    'name': 'Demo App', 'short_name': 'Demo', 'id': '/mnscloud-demo', 'start_url': '.', 'scope': '.',
     'display': 'standalone', 'theme_color': '#000000', 'background_color': '#ffffff',
     'icons': [
         {'src': 'icons/Icon-192.png', 'sizes': '192x192', 'type': 'image/png'},
@@ -172,6 +172,15 @@ class FlutterPwaTest(unittest.TestCase):
             self.assertIn('missing id', result.stderr)
             self.assertIn('scope must be relative', result.stderr)
             self.assertIn('display must be', result.stderr)
+
+    def test_relative_manifest_id_is_refused(self):
+        for app_id in ('.', './', '/', 'https://example.test/', '/demo'):
+            with tempfile.TemporaryDirectory() as folder:
+                make_build(folder, manifest=dict(MANIFEST, id=app_id))
+                run(PWA, 'generate', '--build-dir', 'build/web', '--app', 'demo', cwd=folder)
+                result = run(PWA, 'validate', '--build-dir', 'build/web', cwd=folder)
+                self.assertNotEqual(result.returncode, 0, app_id)
+                self.assertIn('id must be a fixed path', result.stderr)
 
     def test_build_dir_outside_the_directory_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
