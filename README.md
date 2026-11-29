@@ -310,7 +310,7 @@ InfraGIS Mobile and new ones). The workspace contract that tells when to use eac
     installed on the home screen (16.4+).
 
   `validate` checks the manifest (relative `scope`/`start_url`; an `id` of the form
-  `/mnscloud-<app>`, unique per client, because a relative `id` resolves against the origin and
+  `/mnscloud-<app>`, exactly that of `--app` when given, as the shared CI does, because a relative `id` resolves against the origin and
   would make every client of one host the same installed app; display, 192/512 and maskable
   icons), `index.html` (base href, manifest link, viewport, theme-color), the worker and the local
   CanvasKit. The web build stays portable: `mnscloud-webapps` rewrites only `<base href>`, and the

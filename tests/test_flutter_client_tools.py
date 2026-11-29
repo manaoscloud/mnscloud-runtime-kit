@@ -182,6 +182,16 @@ class FlutterPwaTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, app_id)
                 self.assertIn('id must be a fixed path', result.stderr)
 
+    def test_manifest_id_must_match_the_client(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make_build(folder)
+            run(PWA, 'generate', '--build-dir', 'build/web', '--app', 'demo', cwd=folder)
+            ok = run(PWA, 'validate', '--build-dir', 'build/web', '--app', 'demo', cwd=folder)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            other = run(PWA, 'validate', '--build-dir', 'build/web', '--app', 'pos', cwd=folder)
+            self.assertNotEqual(other.returncode, 0)
+            self.assertIn('"/mnscloud-pos"', other.stderr)
+
     def test_build_dir_outside_the_directory_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             make_build(folder)
