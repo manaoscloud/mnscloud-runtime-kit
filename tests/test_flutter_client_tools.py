@@ -121,9 +121,11 @@ class FlutterPwaTest(unittest.TestCase):
             precache = json.loads(sw.split('const PRECACHE = ', 1)[1].split(';\n', 1)[0])
             self.assertIn('index.html', precache)
             for excluded in ('version.json', 'update-policy.json', 'flutter_service_worker.js',
-                             'assets/NOTICES', 'canvaskit/skwasm.wasm', 'canvaskit/canvaskit.wasm'):
+                             'manifest.json', 'assets/NOTICES', 'canvaskit/skwasm.wasm', 'canvaskit/canvaskit.wasm'):
                 self.assertNotIn(excluded, precache)
             self.assertIn('canvaskit/chromium/canvaskit.wasm', sw)
+            never = json.loads(sw.split('const NEVER_CACHE = ', 1)[1].split(';\n', 1)[0])
+            self.assertIn('manifest.json', never, 'the installed-app identity is read from the network')
             for listener in ("addEventListener('push'", "addEventListener('notificationclick'"):
                 self.assertIn(listener, sw)
             self.assertIn('return inScope(url) ? url.href : SCOPE.href;', sw)

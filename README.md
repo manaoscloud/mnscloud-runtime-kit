@@ -284,7 +284,7 @@ InfraGIS Mobile and new ones). The workspace contract that tells when to use eac
   - It precaches the app shell of the build plus the CanvasKit variant the browser loads, and
     serves one revision atomically (cache first). The old revision stays until the app applies the
     update.
-  - It never caches `/api/`, `build.json`, `update-policy.json` or `version.json`, and it ignores
+  - It never caches `/api/`, `build.json`, `update-policy.json`, `version.json` or `manifest.json` (the browser reads the installed-app identity from the network, never from an old revision), and it ignores
     anything outside its scope.
   - It caches `https://fonts.gstatic.com` on first use. Pass `--runtime-origin` for other https
     origins, and `--precache <file>` for a build file the app needs offline that the default rules
