@@ -36,11 +36,12 @@ SW_MARKER = 'mnscloud-pwa-sw v1'
 REGISTER_MARKER = 'mnscloud-pwa-register v1'
 LOCAL_CANVASKIT = '"useLocalCanvasKit":true'
 CDN_CANVASKIT_ERROR = 'CanvasKit comes from the Google CDN: build with --no-web-resources-cdn'
-# Files the service worker never serves from cache: the new-version notice reads them, or they are
-# the workers themselves.
+# Files the service worker never serves from cache: the new-version notice reads them, they are
+# the workers themselves, or the browser reads them for the installed-app identity (a cached
+# manifest kept an old id until the waiting worker took over, so a reinstall used the stale one).
 NEVER_CACHE = [
     SW_FILE, 'flutter_service_worker.js', 'build.json', 'update-policy.json', 'version.json',
-    '.last_build_id',
+    '.last_build_id', MANIFEST_FILE,
 ]
 # Loaded on demand: only the CanvasKit variant the browser uses is precached (see sw.js).
 SKIP_PREFIXES = ('canvaskit/',)
