@@ -39,6 +39,23 @@ nothing but reports the same counts. It prints one JSON line on stdout,
 `ROOT` does not exist), and returns 2 with a message on stderr for an invalid `ROOT` (relative, `/`,
 symlink), `KEEP` or `MIN_AGE_DAYS`.
 
+## Local SAST scan
+
+From the project checkout on a Linux x86-64 developer host (Bash, curl, git and
+sha256sum required), run the same Opengrep helper and pins used by CI:
+
+```bash
+/path/to/runtime-kit/lib/opengrep_scan.sh --rules 'typescript javascript' --exclude '*_test.ts tests' --baseline "$(git merge-base origin/main HEAD)"
+```
+
+Use the rule directories and exclusions configured by your project's workflow.
+Pins live in `lib/opengrep.env`; keep it beside the script from the same kit revision.
+Downloads are cached under `${XDG_CACHE_HOME:-$HOME/.cache}/mnscloud-opengrep`
+(override with `--cache-dir`); the binary checksum is verified on every run.
+`--baseline` fails on new findings; `--report-only` reports scan failures as warnings
+without failing, as CI does outside pull requests. Invalid arguments, checksum errors
+and download/setup failures still fail. Without a baseline, the full checkout is scanned.
+
 ## Boundary
 
 This kit may install shared runtimes such as Nginx, Flutter, Deno, Node.js, Docker, Certbot,
