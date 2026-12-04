@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        client: [mnscloud-phoneweb, mnscloud-pulse, mnscloud-pos, mnscloud-infragis-mobile]
+        client: [mnscloud-phoneweb, mnscloud-pulse, mnscloud-pos, mnscloud-infragis-mobile, mnscloud-conversations-app]
     steps:
       - uses: actions/checkout@v6
         with:

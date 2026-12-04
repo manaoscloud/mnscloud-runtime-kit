@@ -59,6 +59,7 @@ supported_products = {
     "mnscloud-pulse",
     "mnscloud-pos",
     "mnscloud-infragis-mobile",
+    "mnscloud-conversations-app",
     "mnscloud-customer-portal",
     "mnscloud-website",
 }

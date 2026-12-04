@@ -234,7 +234,7 @@ under `channels.<channel>.artifact` in `releases/manifest.json` during the relea
 }
 ```
 
-Static web clients (for example `mnscloud-phoneweb`, `mnscloud-pulse`, and `mnscloud-website`)
+Static web clients (for example `mnscloud-phoneweb`, `mnscloud-pulse`, `mnscloud-conversations-app`, and `mnscloud-website`)
 use `scripts/package-static-artifact.sh` as a release validation step. It archives the built
 directory (Flutter `build/web`, Astro `dist/`, ...) with the files at the archive root, writes a
 `<name>.sha256` sidecar, and records the `artifact` metadata above. Upload both files with
