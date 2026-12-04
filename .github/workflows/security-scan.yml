@@ -10,7 +10,7 @@ name: Security scan
 #   - SQLFluff (optional): lints the statements a pull request changes, in the given dialect, and
 #     reports only violations on its added lines (lib/sqlfluff_changed.py; the caller's .sqlfluff
 #     selects the rules).
-# Bump a scanner by changing its version and checksum here, never in the callers.
+# Bump scanners here (Opengrep pins live in lib/opengrep.env), never in the callers.
 on:
   workflow_call:
     inputs:
@@ -49,9 +49,6 @@ permissions:
 env:
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
   TRIVY_IMAGE: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
-  OPENGREP_VERSION: v1.30.2
-  OPENGREP_SHA256: a66aa3278457f02b287b985a45b6762aebcaba5000f2689245fd1ed86d1456c7
-  OPENGREP_RULES_SHA: f1d2b562b414783763fd02a6ed2736eaed622efa
   SQLFLUFF_VERSION: 4.4.0
 
 jobs:
@@ -88,31 +85,23 @@ jobs:
           RULE_DIRS: ${{ inputs.opengrep_rules }}
           EXCLUDES: ${{ inputs.opengrep_exclude }}
           EVENT_NAME: ${{ github.event_name }}
+          KIT_SHA: ${{ job.workflow_sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          bin="${RUNNER_TEMP}/opengrep"
-          curl --proto '=https' --tlsv1.2 -fsSL -o "$bin" \
-            "https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/opengrep_manylinux_x86"
-          echo "${OPENGREP_SHA256}  ${bin}" | sha256sum -c -
-          chmod +x "$bin"
-          rules="${RUNNER_TEMP}/opengrep-rules"
-          git init -q "$rules"
-          git -C "$rules" fetch -q --depth 1 https://github.com/opengrep/opengrep-rules "$OPENGREP_RULES_SHA"
-          git -C "$rules" checkout -q FETCH_HEAD
-          args=(scan)
-          for dir in $RULE_DIRS; do
-            [[ "$dir" =~ ^[a-z_]+$ && -d "${rules}/${dir}" ]] || { echo "unknown rule directory: $dir" >&2; exit 1; }
-            args+=(--config "${rules}/${dir}")
+          [[ "$KIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unknown runtime-kit commit: '$KIT_SHA'" >&2; exit 1; }
+          helper_dir=$(mktemp -d "${RUNNER_TEMP}/opengrep-helper.XXXXXX")
+          for file in opengrep.env opengrep_scan.sh; do
+            curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$helper_dir/$file" \
+              "https://raw.githubusercontent.com/manaoscloud/mnscloud-runtime-kit/${KIT_SHA}/lib/$file"
           done
-          for path in $EXCLUDES; do args+=(--exclude "$path"); done
+          args=(--rules "$RULE_DIRS" --exclude "$EXCLUDES")
           if [[ "$EVENT_NAME" == "pull_request" && -n "$BASE_SHA" ]]; then
-            # Only findings introduced by this pull request fail the gate.
-            "$bin" "${args[@]}" --error --baseline-commit "$BASE_SHA" .
+            args+=(--baseline "$BASE_SHA")
           else
-            # Report the full picture on main without blocking the release of an unrelated change.
-            "$bin" "${args[@]}" . || echo "::warning::Opengrep reported findings on ${GITHUB_REF_NAME}"
+            args+=(--report-only)
           fi
+          bash "$helper_dir/opengrep_scan.sh" "${args[@]}"
 
       - name: SQLFluff lint of changed SQL
         if: ${{ inputs.sqlfluff_dialect != '' && github.event_name == 'pull_request' }}
