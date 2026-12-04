@@ -5,6 +5,30 @@ mrtk_release_log() {
   printf '[%s] %s\n' "$product" "$*"
 }
 
+mrtk_release_retry() {
+  local action="$1" tag="$2" repository="$3"
+  shift 3
+  local attempt status wait_seconds
+  local -a waits
+  read -r -a waits <<< "${MRTK_RELEASE_RETRY_WAITS:-10 30 60}"
+  for ((attempt = 1; attempt <= 4; attempt++)); do
+    if gh release "$action" "$tag" --repo "$repository" "$@"; then
+      return 0
+    else
+      status=$?
+    fi
+    ((attempt < 4)) || return "$status"
+    wait_seconds="${waits[attempt - 1]:-60}"
+    mrtk_release_log "retrying gh release ${action} (attempt $((attempt + 1))/4) in ${wait_seconds}s"
+    sleep "$wait_seconds" || return "$?"
+    # A failed response can still mean GitHub created the release.
+    if [[ "$action" == "create" ]] && gh release view "$tag" --repo "$repository" >/dev/null 2>&1; then
+      mrtk_release_log "GitHub Release already exists: ${tag}"
+      return 0
+    fi
+  done
+}
+
 mrtk_release_die() {
   local product="${MRTK_RELEASE_PRODUCT:-mnscloud-release}"
   printf '[%s] ERROR: %s\n' "$product" "$*" >&2
@@ -82,6 +106,7 @@ mrtk_release_prepare() {
   printf '%s\n' "$version" > VERSION
 
   if [[ "$sync_package_json" == "1" ]]; then
+    # shellcheck disable=SC2016 # Template literals are evaluated by Deno.
     deno eval '
 const version = Deno.args[0];
 for (const file of ["package.json", "package-lock.json"]) {
@@ -100,6 +125,7 @@ for (const file of ["package.json", "package-lock.json"]) {
   fi
 
   if [[ "$sync_pubspec" == "1" ]]; then
+    # shellcheck disable=SC2016 # Template literals are evaluated by Deno.
     deno eval '
 const version = Deno.args[0];
 const file = "pubspec.yaml";
@@ -121,6 +147,7 @@ try {
   fi
 
   mkdir -p releases
+  # shellcheck disable=SC2016 # Template literals are evaluated by Deno.
   deno eval '
 const [manifestPath, product, repository, channel, version, minimumVersion] = Deno.args;
 const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -144,6 +171,7 @@ await Deno.writeTextFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 ' releases/manifest.json "$product" "$repository" "$channel" "$version" "$minimum_version"
 
   local released_at
+  # shellcheck disable=SC2034 # Preserve the existing manifest timestamp read.
   released_at="$(deno eval '
 const [manifestPath, channel] = Deno.args;
 const manifest = JSON.parse(await Deno.readTextFile(manifestPath));
@@ -181,10 +209,10 @@ console.log(manifest.channels?.[channel]?.releasedAt ?? "");
     if gh release view "$tag" --repo "$repository" >/dev/null 2>&1; then
       mrtk_release_log "GitHub Release already exists: ${tag}"
     else
-      gh release create "$tag" --repo "$repository" --title "${product} ${tag}" --generate-notes
+      mrtk_release_retry create "$tag" "$repository" --title "${product} ${tag}" --generate-notes || return "$?"
     fi
     if [[ "${#release_assets[@]}" -gt 0 ]]; then
-      gh release upload "$tag" --repo "$repository" --clobber "${release_assets[@]}"
+      mrtk_release_retry upload "$tag" "$repository" --clobber "${release_assets[@]}" || return "$?"
       mrtk_release_log "uploaded ${#release_assets[@]} GitHub Release asset(s)"
     fi
     return 0
