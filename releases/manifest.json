@@ -10,10 +10,10 @@
   },
   "channels": {
     "stable": {
-      "version": "0.1.64",
-      "ref": "v0.1.64",
+      "version": "0.1.84",
+      "ref": "v0.1.84",
       "minimumVersion": "0.1.5",
-      "releasedAt": "2026-10-26T10:05:40Z"
+      "releasedAt": "2026-12-04T20:44:21Z"
     },
     "candidate": {
       "version": "0.1.10",
