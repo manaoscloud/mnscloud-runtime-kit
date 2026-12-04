@@ -72,9 +72,7 @@ class CandidateTests(unittest.TestCase):
 class JournalTests(unittest.TestCase):
     def setUp(self):
         # Secure path traversal intentionally rejects /tmp and other writable ancestors.
-        # Sandboxed workers can select a writable root with equally secure ancestors.
-        test_root = os.environ.get('MNSCLOUD_TEST_SECURE_ROOT', str(Path.home()))
-        self.root = Path(tempfile.mkdtemp(prefix='.reconcile-test-', dir=test_root))
+        self.root = Path(tempfile.mkdtemp(prefix='.reconcile-test-', dir=Path.home()))
         self.addCleanup(shutil.rmtree, self.root)
         self.config = self.root / 'runtime.env'
         self.config.write_text('OTHER=preserve\nHANDLERS=smtp\n')
