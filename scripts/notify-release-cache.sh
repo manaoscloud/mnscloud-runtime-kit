@@ -46,6 +46,7 @@ supported_products = {
     "mnscloud-authentication",
     "mnscloud-logs",
     "mnscloud-dns",
+    "mnscloud-isp-edge",
     "mnscloud-access-gateway",
     "mnscloud-freeswitch",
     "mnscloud-asterisk",
@@ -120,7 +121,7 @@ endpoint="${base_url}/runtime/releases/publish"
 # Private runtime repositories (hosts have no GitHub credential): the API keeps a git bundle of the
 # release tag and hands it to the host's Agent (FA5). Uploaded before the catalog entry, so the
 # runtime update queued by the publication already finds it.
-packaged_products=" mnscloud-dns "
+packaged_products=" mnscloud-dns mnscloud-isp-edge "
 product="$(python3 -c 'import json; print(json.load(open("releases/manifest.json", encoding="utf-8")).get("product", ""))')"
 if [[ "$packaged_products" == *" ${product} "* ]]; then
   bundle="$(mktemp)"
