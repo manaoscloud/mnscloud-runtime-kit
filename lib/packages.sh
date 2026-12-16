@@ -1233,8 +1233,14 @@ mrtk_ensure_flutter() {
 mrtk_install_pinned_apt_repository() {
   local name="$1" key_url="$2" fingerprint="$3" source_line="$4"
   local keyring="/usr/share/keyrings/mnscloud-${name}.gpg" temp actual
-  mrtk_apt_get update -y
-  mrtk_apt_get install -y curl gnupg ca-certificates
+  fingerprint="${fingerprint// /}"
+  [[ "$fingerprint" =~ ^[0-9A-F]{40}$ ]] || mrtk_die "${name} signing key fingerprint is invalid"
+  if ! command -v curl >/dev/null 2>&1 || \
+    ! command -v gpg >/dev/null 2>&1 || \
+    [[ ! -f /etc/ssl/certs/ca-certificates.crt ]]; then
+    mrtk_apt_get update -y
+    mrtk_apt_get install -y curl gnupg ca-certificates
+  fi
   temp="$(mktemp)"
   curl --proto '=https' --tlsv1.2 -fsSL "$key_url" -o "$temp" || { rm -f "$temp"; mrtk_die "${name} signing key download failed"; }
   actual="$(gpg --show-keys --with-colons "$temp" 2>/dev/null | awk -F: '$1 == "fpr" {print $10; exit}')"
@@ -1312,10 +1318,11 @@ mrtk_ensure_vector() {
   [[ "$series" =~ ^[0-9]+\.[0-9]+$ ]] || mrtk_die "invalid Vector series"
   mrtk_detect_os
   [[ "$MRTK_OS_FAMILY" == "debian" ]] || mrtk_die "Vector is homologated on Debian 12/13 only"
-  # Datadog APT key (2023-04-20, expires 2028-04-19) signs the Vector repository.
+  # Vector Package Signing (COSE) primary key (expires 2031-10-19), with signing subkey
+  # E49714E41E4A57313AACFC333C9F4A9B1ACBAD72 (expires 2028-10-21), signs the repository.
   mrtk_install_pinned_apt_repository vector \
-    https://keys.datadoghq.com/DATADOG_APT_KEY_C0962C7D.public \
-    5F1E256061D813B125E156E8E6266D4AC0962C7D \
+    https://install.datadoghq.com/vector/keys/vector-packages.asc \
+    'FBC8 3025 C7F2 6E39 DBCC  DCD9 ED51 8768 DAA6 1968' \
     'https://apt.vector.dev/ stable vector-0'
   mrtk_pin_package_series vector vector "$series"
   mrtk_apt_get update -y
