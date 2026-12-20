@@ -164,13 +164,13 @@ jobs:
           dpkg-query -W -f='${Status}' libgtk-3-dev 2>/dev/null | grep -q 'install ok installed' || missing+=(libgtk-3-dev)
           dpkg-query -W -f='${Status}' liblzma-dev 2>/dev/null | grep -q 'install ok installed' || missing+=(liblzma-dev)
           dpkg-query -W -f='${Status}' libstdc++-12-dev 2>/dev/null | grep -q 'install ok installed' || missing+=(libstdc++-12-dev)
+          if [ -n "$EXTRA" ]; then
+            read -r -a extra_packages <<< "$EXTRA"
+            missing+=("${extra_packages[@]}")
+          fi
           if ((${#missing[@]})); then
             sudo apt-get update
             sudo apt-get install -y "${missing[@]}"
-          fi
-          # shellcheck disable=SC2086 # EXTRA is a package list
-          if [ -n "$EXTRA" ]; then
-            sudo apt-get install -y $EXTRA
           fi
       - uses: ./.mnscloud-runtime-kit/.github/actions/setup-flutter-client
       - run: flutter build linux --release
