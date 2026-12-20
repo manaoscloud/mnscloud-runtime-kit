@@ -29,7 +29,7 @@ permissions:
 jobs:
   analyze:
     name: SonarCloud CI analysis
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER) || 'ubuntu-latest' }}
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
