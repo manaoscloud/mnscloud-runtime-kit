@@ -57,7 +57,7 @@ permissions:
 jobs:
   analyze:
     name: Analyze, test and native config
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -83,7 +83,7 @@ jobs:
   web:
     name: Build web
     if: ${{ contains(format(',{0},', inputs.targets), ',web,') }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -116,7 +116,7 @@ jobs:
   android:
     name: Build Android
     if: ${{ contains(format(',{0},', inputs.targets), ',android,') }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -139,7 +139,7 @@ jobs:
   linux:
     name: Build Linux
     if: ${{ contains(format(',{0},', inputs.targets), ',linux,') }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -156,10 +156,22 @@ jobs:
         env:
           EXTRA: ${{ inputs.linux_packages }}
         run: |
-          sudo apt-get update
+          missing=()
+          command -v clang >/dev/null 2>&1 || missing+=(clang)
+          command -v cmake >/dev/null 2>&1 || missing+=(cmake)
+          command -v ninja >/dev/null 2>&1 || missing+=(ninja-build)
+          command -v pkg-config >/dev/null 2>&1 || missing+=(pkg-config)
+          dpkg-query -W -f='${Status}' libgtk-3-dev 2>/dev/null | grep -q 'install ok installed' || missing+=(libgtk-3-dev)
+          dpkg-query -W -f='${Status}' liblzma-dev 2>/dev/null | grep -q 'install ok installed' || missing+=(liblzma-dev)
+          dpkg-query -W -f='${Status}' libstdc++-12-dev 2>/dev/null | grep -q 'install ok installed' || missing+=(libstdc++-12-dev)
+          if ((${#missing[@]})); then
+            sudo apt-get update
+            sudo apt-get install -y "${missing[@]}"
+          fi
           # shellcheck disable=SC2086 # EXTRA is a package list
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
-            libstdc++-12-dev $EXTRA
+          if [ -n "$EXTRA" ]; then
+            sudo apt-get install -y $EXTRA
+          fi
       - uses: ./.mnscloud-runtime-kit/.github/actions/setup-flutter-client
       - run: flutter build linux --release
 
