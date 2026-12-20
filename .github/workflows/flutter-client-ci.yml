@@ -57,7 +57,7 @@ permissions:
 jobs:
   analyze:
     name: Analyze, test and native config
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -83,7 +83,7 @@ jobs:
   web:
     name: Build web
     if: ${{ contains(format(',{0},', inputs.targets), ',web,') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -116,7 +116,7 @@ jobs:
   android:
     name: Build Android
     if: ${{ contains(format(',{0},', inputs.targets), ',android,') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -139,7 +139,7 @@ jobs:
   linux:
     name: Build Linux
     if: ${{ contains(format(',{0},', inputs.targets), ',linux,') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
