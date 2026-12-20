@@ -69,7 +69,7 @@ permissions:
 jobs:
   release:
     name: Release
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event.repository.private && vars.CI_RELEASE_RUNNER) || 'ubuntu-latest' }}
     if: ${{ github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'Release ') }}
     env:
       GITHUB_TOKEN: ${{ github.token }}
