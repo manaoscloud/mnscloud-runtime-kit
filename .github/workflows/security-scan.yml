@@ -89,6 +89,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          # Local CI mode (nektos/act) has no job.workflow_sha: use the runtime-kit main commit.
+          if [[ -z "$KIT_SHA" && "${MNSCLOUD_CI_MODE:-}" == local ]]; then
+            KIT_SHA="$(git ls-remote https://github.com/manaoscloud/mnscloud-runtime-kit.git refs/heads/main | cut -f1)"
+          fi
           [[ "$KIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unknown runtime-kit commit: '$KIT_SHA'" >&2; exit 1; }
           helper_dir=$(mktemp -d "${RUNNER_TEMP}/opengrep-helper.XXXXXX")
           for file in opengrep.env opengrep_scan.sh; do
@@ -116,6 +120,10 @@ jobs:
           if git diff --quiet "$BASE_SHA" HEAD -- '*.sql'; then
             echo "No SQL file changed."
             exit 0
+          fi
+          # Local CI mode (nektos/act) has no job.workflow_sha: use the runtime-kit main commit.
+          if [[ -z "$KIT_SHA" && "${MNSCLOUD_CI_MODE:-}" == local ]]; then
+            KIT_SHA="$(git ls-remote https://github.com/manaoscloud/mnscloud-runtime-kit.git refs/heads/main | cut -f1)"
           fi
           [[ "$KIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unknown runtime-kit commit: '$KIT_SHA'" >&2; exit 1; }
           helper="${RUNNER_TEMP}/sqlfluff_changed.py"
