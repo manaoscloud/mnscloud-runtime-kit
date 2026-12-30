@@ -725,6 +725,7 @@ mrtk_ensure_asterisk_build_deps() {
 
 MRTK_FREESWITCH_REPO_URL="${MNSCLOUD_FREESWITCH_REPO_URL:-https://freeswitch.signalwire.com/repo/deb/debian-release}"
 MRTK_FREESWITCH_SOURCES_DIR="${MNSCLOUD_FREESWITCH_SOURCES_DIR:-/etc/apt/sources.list.d}"
+MRTK_APT_AUTH_CONF="${MNSCLOUD_APT_AUTH_CONF:-/etc/apt/auth.conf}"
 # 1 when the SignalWire source is configured with an accepted token; 0 when it was disabled.
 MRTK_FREESWITCH_REPO_AVAILABLE=0
 
@@ -736,6 +737,8 @@ mrtk_freeswitch_installed() {
 # The token goes to curl through a config on stdin, never on the command line.
 mrtk_freeswitch_token_status() {
   local token="$1" suite="$2" status
+  token="${token//\\/\\\\}"
+  token="${token//\"/\\\"}"
   status="$(printf 'user = "signalwire:%s"\n' "$token" |
     curl --proto '=https' --tlsv1.2 -sS -o /dev/null -w '%{http_code}' --max-time 20 -K - \
       "${MRTK_FREESWITCH_REPO_URL}/dists/${suite}/InRelease" 2>/dev/null)" || true
@@ -749,8 +752,7 @@ mrtk_freeswitch_token_status() {
 mrtk_disable_freeswitch_source() {
   local sources="${MRTK_FREESWITCH_SOURCES_DIR}/freeswitch.sources" list="${MRTK_FREESWITCH_SOURCES_DIR}/freeswitch.list"
   if [[ -f "$sources" ]] && ! grep -qx 'Enabled: no' "$sources"; then
-    sed -i '/^Enabled:/d' "$sources"
-    printf 'Enabled: no\n' >>"$sources"
+    sed -i '/^Enabled:/d; /^Types:/a Enabled: no' "$sources"
     mrtk_warn "disabled the FreeSWITCH apt source ${sources}"
   fi
   if [[ -f "$list" ]] && grep -q '^deb' "$list"; then
@@ -800,7 +802,16 @@ mrtk_configure_freeswitch_repository() {
   mrtk_log "configuring official FreeSWITCH SignalWire repository"
   mrtk_apt_update_tolerant
   mrtk_apt_get install -y --no-install-recommends ca-certificates curl gnupg
-  curl --proto '=https' --tlsv1.2 -fsSL https://freeswitch.org/fsget | bash -s "$token" release
+  # fsget appends the token to auth.conf only when the domain has no line yet: drop the old line
+  # so a rotated token reaches apt (the token itself never goes on a command line here).
+  if [[ -f "$MRTK_APT_AUTH_CONF" ]]; then
+    sed -i '/^[[:space:]]*machine[[:space:]]\+freeswitch\.signalwire\.com\([[:space:]/]\|$\)/d' "$MRTK_APT_AUTH_CONF"
+  fi
+  if ! curl --proto '=https' --tlsv1.2 -fsSL https://freeswitch.org/fsget | bash -s "$token" release; then
+    # fsget aborts when any apt source fails (set -e). On an installed host keep FreeSWITCH as is.
+    mrtk_freeswitch_repository_unavailable "the SignalWire repository setup (fsget) failed"
+    return 0
+  fi
 
   if [[ -n "${MNSCLOUD_FREESWITCH_REPO_SUITE:-${FREESWITCH_REPO_SUITE:-}}" ]]; then
     mrtk_log "forcing FreeSWITCH repository suite to ${suite}"

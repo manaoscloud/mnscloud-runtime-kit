@@ -18,12 +18,16 @@ Signed-By: /usr/share/keyrings/signalwire-freeswitch-repo.gpg
 
 
 class FreeswitchRepositoryTest(unittest.TestCase):
-    def run_kit(self, body, *, status="401", installed=True, token=TOKEN, legacy_list=False):
+    def run_kit(self, body, *, status="401", installed=True, token=TOKEN, legacy_list=False, sources_text=SOURCES):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
             sources = work / "sources"
             sources.mkdir()
-            (sources / "freeswitch.sources").write_text(SOURCES)
+            (sources / "freeswitch.sources").write_text(sources_text)
+            (work / "auth.conf").write_text(
+                "machine other.example login a password b\n"
+                "machine freeswitch.signalwire.com login signalwire password old-token\n"
+            )
             if legacy_list:
                 (sources / "freeswitch.list").write_text(
                     "deb [signed-by=/x.gpg] https://freeswitch.signalwire.com/repo/deb/debian-release/ bookworm main\n"
@@ -31,7 +35,7 @@ class FreeswitchRepositoryTest(unittest.TestCase):
             bin_dir = work / "bin"
             bin_dir.mkdir()
             stubs = {
-                "curl": f'echo "$*" >> {work}/curl-args\ncat >> {work}/curl-stdin\nprintf %s "$CURL_STATUS"\n',
+                "curl": f'echo "$*" >> {work}/curl-args\nif [[ " $* " == *" -K - "* ]]; then cat >> {work}/curl-stdin; fi\nprintf %s "$CURL_STATUS"\n',
                 "dpkg-query": 'if [[ "$INSTALLED" == 1 ]]; then printf "install ok installed"; exit 0; fi\nexit 1\n',
                 "freeswitch": "exit 0\n",
             }
@@ -57,6 +61,7 @@ mrtk_apt_get() {{ printf '%s\\n' "$*" >> {work}/apt-calls; if [[ "$1" == update 
                 "INSTALLED": "1" if installed else "0",
                 "MNSCLOUD_FREESWITCH_SOURCES_DIR": str(sources),
                 "MNSCLOUD_FREESWITCH_SIGNALWIRE_TOKEN": token,
+                "MNSCLOUD_APT_AUTH_CONF": str(work / "auth.conf"),
             }
             env.pop("SIGNALWIRE_REPO_TOKEN", None)
             result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
@@ -68,13 +73,14 @@ mrtk_apt_get() {{ printf '%s\\n' "$*" >> {work}/apt-calls; if [[ "$1" == update 
                 "apt": read(work / "apt-calls").splitlines(),
                 "curl_args": read(work / "curl-args"),
                 "curl_stdin": read(work / "curl-stdin"),
+                "auth": read(work / "auth.conf"),
             }
 
     def test_rejected_token_on_installed_host_disables_source_and_keeps_packages(self):
         run = self.run_kit('mrtk_install_freeswitch_package; echo "available=$MRTK_FREESWITCH_REPO_AVAILABLE"')
         self.assertEqual(run["result"].returncode, 0, run["result"].stderr)
         self.assertIn("available=0", run["result"].stdout)
-        self.assertTrue(run["sources"].endswith("Enabled: no\n"))
+        self.assertIn("Types: deb deb-src\nEnabled: no\n", run["sources"])
         self.assertEqual(run["apt"], [], "no apt call may run against the rejected source")
         self.assertIn("HTTP 401", run["result"].stdout + run["result"].stderr)
 
@@ -102,6 +108,23 @@ mrtk_apt_get() {{ printf '%s\\n' "$*" >> {work}/apt-calls; if [[ "$1" == update 
         self.assertNotEqual(run["result"].returncode, 0)
         self.assertIn("required to install FreeSWITCH", run["result"].stdout + run["result"].stderr)
         self.assertNotIn("Enabled: no", run["sources"])
+
+    def test_disable_marks_every_stanza_even_with_trailing_blank_line(self):
+        run = self.run_kit("mrtk_configure_freeswitch_repository", sources_text=SOURCES + "\n" + SOURCES + "\n")
+        self.assertEqual(run["result"].returncode, 0, run["result"].stderr)
+        for stanza in [b for b in run["sources"].split("\n\n") if b.strip()]:
+            self.assertIn("Types:", stanza)
+            self.assertIn("Enabled: no", stanza)
+
+    def test_accepted_token_replaces_old_auth_line_and_survives_fsget_failure(self):
+        # The curl stub feeds "200" to `bash -s` instead of fsget, so the setup step fails like
+        # fsget does when another apt source is broken: an installed host keeps FreeSWITCH.
+        run = self.run_kit('mrtk_install_freeswitch_package; echo "available=$MRTK_FREESWITCH_REPO_AVAILABLE"', status="200")
+        self.assertEqual(run["result"].returncode, 0, run["result"].stderr)
+        self.assertIn("available=0", run["result"].stdout)
+        self.assertNotIn("freeswitch.signalwire.com", run["auth"])
+        self.assertIn("machine other.example", run["auth"])
+        self.assertIn("fsget", run["result"].stdout + run["result"].stderr)
 
     def test_install_packages_survives_a_failing_foreign_source(self):
         run = self.run_kit("UPDATE_EXIT=100 mrtk_install_packages python3")
