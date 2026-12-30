@@ -91,7 +91,11 @@ Current installers:
 - `asterisk-build-deps`: installs Debian dependencies required to build the MNSCloud Asterisk
   runtime from upstream Asterisk source. Asterisk source compilation remains owned by the consumer.
 - `freeswitch`: configures the official SignalWire FreeSWITCH repository using the supplied token
-  and installs the package set used by the MNSCloud FreeSWITCH runtime.
+  and installs the package set used by the MNSCloud FreeSWITCH runtime. The token is checked against
+  the repository first: when it is missing or rejected (HTTP 401/403) on a host that already has
+  FreeSWITCH, the SignalWire apt source is disabled (`Enabled: no`) so `apt-get update` keeps working
+  for every other installer, and the installed packages are kept; a fresh install still fails closed.
+  A valid token re-enables the source on the next run.
 - `opensips`: configures the official OpenSIPS package repository and installs the MNSCloud SBC
   package set.
 - `kamailio`: configures the official Kamailio package repository and installs either the core or

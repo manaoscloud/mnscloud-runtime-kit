@@ -6,10 +6,19 @@ source "${MRTK_LIB_DIR}/os.sh"
 # shellcheck source=apt.sh
 source "${MRTK_LIB_DIR}/apt.sh"
 
+# `apt-get update` exits 100 when any single source fails (for example a vendor repository whose
+# token expired answers 401), even if every source a package needs is fine. Treat that as a
+# warning and let the install itself fail when a needed package is really unavailable.
+mrtk_apt_update_tolerant() {
+  mrtk_apt_get update -y && return 0
+  mrtk_warn "apt-get update reported errors (often a third-party source); continuing with the package lists available"
+  return 0
+}
+
 mrtk_install_packages() {
   mrtk_detect_os
   if [[ "$MRTK_OS_FAMILY" == "debian" ]]; then
-    mrtk_apt_get update -y
+    mrtk_apt_update_tolerant
     mrtk_apt_get install -y "$@"
   else
     dnf install -y "$@"
@@ -21,7 +30,7 @@ mrtk_install_deno_dependencies() {
   mrtk_log "installing Deno installer dependencies"
 
   if [[ "$MRTK_OS_FAMILY" == "debian" ]]; then
-    mrtk_apt_get update -y
+    mrtk_apt_update_tolerant
     mrtk_apt_get install -y --no-install-recommends ca-certificates curl unzip
   else
     dnf install -y ca-certificates curl unzip
@@ -714,26 +723,103 @@ mrtk_ensure_asterisk_build_deps() {
   fi
 }
 
+MRTK_FREESWITCH_REPO_URL="${MNSCLOUD_FREESWITCH_REPO_URL:-https://freeswitch.signalwire.com/repo/deb/debian-release}"
+MRTK_FREESWITCH_SOURCES_DIR="${MNSCLOUD_FREESWITCH_SOURCES_DIR:-/etc/apt/sources.list.d}"
+MRTK_APT_AUTH_CONF="${MNSCLOUD_APT_AUTH_CONF:-/etc/apt/auth.conf}"
+# 1 when the SignalWire source is configured with an accepted token; 0 when it was disabled.
+MRTK_FREESWITCH_REPO_AVAILABLE=0
+
+mrtk_freeswitch_installed() {
+  [[ "$(dpkg-query -W -f='${Status}' freeswitch 2>/dev/null)" == "install ok installed" ]]
+}
+
+# Prints the HTTP status the SignalWire repository answers for this token (000 when unreachable).
+# The token goes to curl through a config on stdin, never on the command line.
+mrtk_freeswitch_token_status() {
+  local token="$1" suite="$2" status
+  token="${token//\\/\\\\}"
+  token="${token//\"/\\\"}"
+  status="$(printf 'user = "signalwire:%s"\n' "$token" |
+    curl --proto '=https' --tlsv1.2 -sS -o /dev/null -w '%{http_code}' --max-time 20 -K - \
+      "${MRTK_FREESWITCH_REPO_URL}/dists/${suite}/InRelease" 2>/dev/null)" || true
+  [[ "$status" =~ ^[0-9]{3}$ ]] || status="000"
+  printf '%s\n' "$status"
+}
+
+# Disables the SignalWire apt source (deb822 `Enabled: no`, legacy .list lines commented) so a
+# missing or rejected token does not make every `apt-get update` on the host exit 100. fsget
+# rewrites the source when a valid token is configured again.
+mrtk_disable_freeswitch_source() {
+  local sources="${MRTK_FREESWITCH_SOURCES_DIR}/freeswitch.sources" list="${MRTK_FREESWITCH_SOURCES_DIR}/freeswitch.list"
+  if [[ -f "$sources" ]] && ! grep -qx 'Enabled: no' "$sources"; then
+    sed -i '/^Enabled:/d; /^Types:/a Enabled: no' "$sources"
+    mrtk_warn "disabled the FreeSWITCH apt source ${sources}"
+  fi
+  if [[ -f "$list" ]] && grep -q '^deb' "$list"; then
+    sed -i 's/^deb/# disabled by mnscloud (SignalWire token missing or rejected): deb/' "$list"
+    mrtk_warn "disabled the FreeSWITCH apt source ${list}"
+  fi
+  return 0
+}
+
+# Without a usable token: keep an installed FreeSWITCH running from its installed packages and
+# disable the source; a fresh install still needs the token.
+mrtk_freeswitch_repository_unavailable() {
+  local reason="$1"
+  if mrtk_freeswitch_installed; then
+    mrtk_disable_freeswitch_source
+    mrtk_warn "${reason}; FreeSWITCH package updates are skipped and the installed packages are kept. Configure a valid SignalWire repository token to re-enable them"
+    MRTK_FREESWITCH_REPO_AVAILABLE=0
+    return 0
+  fi
+  mrtk_die "${reason}; a valid SignalWire repository token is required to install FreeSWITCH"
+}
+
 mrtk_configure_freeswitch_repository() {
   mrtk_detect_telephony_os
   [[ "$MRTK_TELEPHONY_OS_ID:$MRTK_TELEPHONY_OS_VERSION_ID" == "debian:12" ]] ||
     mrtk_die "FreeSWITCH packages are currently supported on Debian 12"
 
   local token="${MNSCLOUD_FREESWITCH_SIGNALWIRE_TOKEN:-${SIGNALWIRE_REPO_TOKEN:-}}"
-  [[ -n "$token" ]] || mrtk_die "SignalWire repository token is required for FreeSWITCH"
-
-  mrtk_log "configuring official FreeSWITCH SignalWire repository"
-  mrtk_apt_get update -y
-  mrtk_apt_get install -y --no-install-recommends ca-certificates curl gnupg
-  curl --proto '=https' --tlsv1.2 -fsSL https://freeswitch.org/fsget | bash -s "$token" release
-
-  if [[ -n "${MNSCLOUD_FREESWITCH_REPO_SUITE:-${FREESWITCH_REPO_SUITE:-}}" ]]; then
-    local suite="${MNSCLOUD_FREESWITCH_REPO_SUITE:-${FREESWITCH_REPO_SUITE:-}}"
-    mrtk_log "forcing FreeSWITCH repository suite to ${suite}"
-    sed -i "s/^Suites: .*/Suites: ${suite}/" /etc/apt/sources.list.d/freeswitch.sources
+  local suite="${MNSCLOUD_FREESWITCH_REPO_SUITE:-${FREESWITCH_REPO_SUITE:-${MRTK_TELEPHONY_OS_CODENAME:-bookworm}}}"
+  MRTK_FREESWITCH_REPO_AVAILABLE=0
+  if [[ -z "$token" ]]; then
+    mrtk_freeswitch_repository_unavailable "SignalWire repository token is not configured"
+    return 0
   fi
 
-  mrtk_apt_get update -y
+  local status
+  status="$(mrtk_freeswitch_token_status "$token" "$suite")"
+  case "$status" in
+    401|403)
+      mrtk_freeswitch_repository_unavailable "SignalWire rejected the repository token (HTTP ${status})"
+      return 0
+      ;;
+    200) ;;
+    *) mrtk_warn "could not validate the SignalWire repository token (HTTP ${status}); trying the repository setup anyway" ;;
+  esac
+
+  mrtk_log "configuring official FreeSWITCH SignalWire repository"
+  mrtk_apt_update_tolerant
+  mrtk_apt_get install -y --no-install-recommends ca-certificates curl gnupg
+  # fsget appends the token to auth.conf only when the domain has no line yet: drop the old line
+  # so a rotated token reaches apt (the token itself never goes on a command line here).
+  if [[ -f "$MRTK_APT_AUTH_CONF" ]]; then
+    sed -i '/^[[:space:]]*machine[[:space:]]\+freeswitch\.signalwire\.com\([[:space:]/]\|$\)/d' "$MRTK_APT_AUTH_CONF"
+  fi
+  if ! curl --proto '=https' --tlsv1.2 -fsSL https://freeswitch.org/fsget | bash -s "$token" release; then
+    # fsget aborts when any apt source fails (set -e). On an installed host keep FreeSWITCH as is.
+    mrtk_freeswitch_repository_unavailable "the SignalWire repository setup (fsget) failed"
+    return 0
+  fi
+
+  if [[ -n "${MNSCLOUD_FREESWITCH_REPO_SUITE:-${FREESWITCH_REPO_SUITE:-}}" ]]; then
+    mrtk_log "forcing FreeSWITCH repository suite to ${suite}"
+    sed -i "s/^Suites: .*/Suites: ${suite}/" "${MRTK_FREESWITCH_SOURCES_DIR}/freeswitch.sources"
+  fi
+
+  mrtk_apt_update_tolerant
+  MRTK_FREESWITCH_REPO_AVAILABLE=1
 }
 
 mrtk_cleanup_freeswitch_packages() {
@@ -774,6 +860,11 @@ mrtk_dnf_install_optional() {
 
 mrtk_install_freeswitch_package() {
   mrtk_configure_freeswitch_repository
+  if [[ "$MRTK_FREESWITCH_REPO_AVAILABLE" != "1" ]]; then
+    command -v freeswitch >/dev/null 2>&1 || mrtk_die "FreeSWITCH is not installed and its repository is unavailable"
+    mrtk_log "keeping the installed FreeSWITCH packages"
+    return 0
+  fi
   mrtk_cleanup_freeswitch_packages
 
   if ! apt-cache show freeswitch freeswitch-systemd freeswitch-conf-vanilla >/dev/null 2>&1; then
